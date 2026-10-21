@@ -39,7 +39,7 @@ STOPWORDS = QUESTION_WORDS | CONNECTORS | {
 }
 
 _TOKEN = re.compile(r"[A-Za-z][\w'’.-]*|\d+")
-_mm: mmap.mmap | None = None
+_mmaps: dict[str, mmap.mmap] = {}
 _lock = threading.Lock()
 
 
@@ -87,12 +87,12 @@ def needs_search(question: str, needles: dict[str, dict[str, str]]) -> bool:
 
 
 def _open(file_path: str) -> mmap.mmap:
-    global _mm
+    """One read-only memory map per data file, shared by all threads."""
     with _lock:
-        if _mm is None:
+        if file_path not in _mmaps:
             with open(file_path, "rb") as f:
-                _mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-    return _mm
+                _mmaps[file_path] = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    return _mmaps[file_path]
 
 
 def _page_at(mm: mmap.mmap, pos: int) -> tuple[int, int]:
