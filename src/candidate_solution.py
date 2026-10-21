@@ -38,6 +38,7 @@ MAX_QUESTION_CHARS = int(os.environ.get("QA_MAX_QUESTION_CHARS", 2000))  # longe
 LOG_MAX_BYTES = int(os.environ.get("QA_LOG_MAX_BYTES", 10_000_000))
 LOG_BACKUPS = int(os.environ.get("QA_LOG_BACKUPS", 3))
 WORKERS = 16  # answer() runs each question here so the time limit holds; timed-out runs finish in the background
+EVAL_WORKERS = int(os.environ.get("QA_EVAL_WORKERS", 10))  # parallel questions in local eval runs; evaluator caps at 10
 IDK = "I don't know"
 
 AGENT_RULES = """You answer questions about a collection of Wikipedia-style articles that you can reach only through \
@@ -322,4 +323,4 @@ if __name__ == "__main__":
         sys.exit(0)
 
     evaluator = Evaluator(EXAMPLES, verbose=True)
-    evaluator.run_evaluation(answer, data_file, max_workers=5)
+    evaluator.run_evaluation(answer, data_file, max_workers=EVAL_WORKERS)

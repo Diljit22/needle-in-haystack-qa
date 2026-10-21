@@ -72,7 +72,7 @@ def main() -> None:
     log_path = corpus.CACHE_DIR / "qa.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     summary = Evaluator(questions, verbose=False).run_evaluation(
-        candidate_solution.answer, DATA_FILE, max_workers=5
+        candidate_solution.answer, DATA_FILE, max_workers=candidate_solution.EVAL_WORKERS
     )
     results = summary["detailed_results"]
     stats = llm_call_stats(log_path, offset)
