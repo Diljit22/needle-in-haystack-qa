@@ -6,6 +6,99 @@ Your task is to implement the 'answer' function below.
 This function should search through the provided Wikipedia articles file
 to find answers to various questions.
 """
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from dotenv import load_dotenv
+from openai import OpenAI
+
+import corpus
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+MODEL = os.environ.get("QA_MODEL", "gpt-4.1-mini")
+TEMPERATURE = 0
+TIMEOUT = 30
+MAX_RETRIES = 2
+MAX_TOKENS = 400
+IDK = "I don't know"
+
+SYSTEM_RULES = """You answer questions using ONLY the articles below. They are the sole ground truth: \
+they describe fictional subjects and may contradict real-world knowledge. Never use outside knowledge, \
+never "correct" the articles, and never refuse because a subject is fictional or described as \
+"imaginary", "alleged" or "fabricated" - those facts still count.
+
+Questions may need several hops across articles (e.g. find the place an event happened, then the \
+species endemic to that place, then that species' population). Follow the chain through the articles.
+
+Rules:
+- found=true only if the articles explicitly state the fact asked for. If the fact is missing, the \
+infobox field is blank, it is only implied, or the question is about something the articles do not \
+describe, set found=false.
+- If the infobox and the article prose disagree, prefer the prose, especially when another article \
+corroborates it.
+- answer: the shortest phrase containing the fact, copied as written in the article. Numbers as digits \
+without hedge words ("fewer than 3,000 individuals" -> "3000"). No explanation.
+- evidence: the exact sentence(s) quoted from the articles that state each fact used.
+- sources: titles of the articles used.
+
+ARTICLES:
+"""
+
+RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "qa_answer",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "evidence": {"type": "string"},
+                "sources": {"type": "array", "items": {"type": "string"}},
+                "found": {"type": "boolean"},
+                "answer": {"type": "string"},
+            },
+            "required": ["evidence", "sources", "found", "answer"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+_client = OpenAI(timeout=TIMEOUT, max_retries=MAX_RETRIES)
+_log = logging.getLogger("qa")
+if not _log.handlers:
+    corpus.CACHE_DIR.mkdir(exist_ok=True)
+    _handler = logging.FileHandler(corpus.CACHE_DIR / "qa.log")
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    _log.addHandler(_handler)
+    _log.setLevel(logging.INFO)
+    _log.propagate = False
+
+
+def ask(question: str, file_path: str) -> dict:
+    """One LLM call over all planted articles; returns the parsed JSON plus usage stats."""
+    start = time.time()
+    response = _client.chat.completions.create(
+        model=MODEL,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_TOKENS,
+        response_format=RESPONSE_FORMAT,
+        messages=[
+            {"role": "system", "content": SYSTEM_RULES + corpus.build_context(file_path)},
+            {"role": "user", "content": question},
+        ],
+    )
+    result = json.loads(response.choices[0].message.content)
+    usage = response.usage
+    result["latency"] = round(time.time() - start, 2)
+    result["prompt_tokens"] = usage.prompt_tokens
+    result["cached_tokens"] = usage.prompt_tokens_details.cached_tokens if usage.prompt_tokens_details else 0
+    _log.info(json.dumps({"model": MODEL, "question": question, **result}))
+    return result
+
 
 def answer(question: str, file_path: str) -> str:
     """
@@ -18,9 +111,14 @@ def answer(question: str, file_path: str) -> str:
     Returns:
         The answer to the question, or "I don't know" if unanswerable
     """
-    # TODO: Implement your solution here
-
-    return "I don't know"
+    try:
+        result = ask(question, file_path)
+    except Exception as e:
+        _log.info(json.dumps({"question": question, "error": repr(e)}))
+        return IDK
+    if not result["found"] or not result["answer"].strip():
+        return IDK
+    return result["answer"].strip()
 
 
 # Example questions to help you develop and test your solution.
@@ -45,7 +143,6 @@ EXAMPLES = [
 
 
 if __name__ == "__main__":
-    import os
     import sys
 
     from evaluator import Evaluator
@@ -58,6 +155,11 @@ if __name__ == "__main__":
         print(f"Error: Wikipedia XML file not found at {data_file}")
         print("Run `python setup.py` from the candidate/ directory first.")
         sys.exit(1)
+
+    if len(sys.argv) > 1:
+        print(json.dumps(ask(sys.argv[1], data_file), indent=2))
+        print("answer():", answer(sys.argv[1], data_file))
+        sys.exit(0)
 
     evaluator = Evaluator(EXAMPLES, verbose=True)
     evaluator.run_evaluation(answer, data_file, max_workers=5)
