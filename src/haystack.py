@@ -96,8 +96,9 @@ def _open(file_path: str) -> mmap.mmap:
 
 
 def _page_at(mm: mmap.mmap, pos: int) -> tuple[int, int]:
-    """Byte range of the <page> element enclosing pos (the tag may carry attributes)."""
-    start = max(mm.rfind(b"<page>", 0, pos), mm.rfind(b"<page ", 0, pos))
+    """Byte range of the <page> element enclosing pos. The tag carries attributes, so match the prefix only;
+    a non-matching rfind would scan back to byte 0 on every hit."""
+    start = mm.rfind(b"<page", 0, pos)
     end = mm.find(b"</page>", pos)
     return start, end + len(b"</page>")
 

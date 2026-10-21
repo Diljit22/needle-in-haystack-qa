@@ -46,18 +46,28 @@ def clean_wikitext(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def extract_needles(file_path: str) -> dict[str, dict[str, str]]:
-    pages = {}
+def iter_pages(file_path: str):
+    """Stream every page with constant memory: yields (title, ns, redirect target or None, id, <text> element)."""
     for _, el in ET.iterparse(file_path, events=("end",)):
         if el.tag != NS + "page":
             continue
-        text_el = el.find(f"{NS}revision/{NS}text")
-        if text_el is not None and el.find(NS + "redirect") is None:
-            page_id = int(el.findtext(NS + "id") or 0)
-            if _is_needle(page_id, text_el.get("sha1") or ""):
-                raw = page_text(text_el)
-                pages[el.findtext(NS + "title")] = {"raw": raw, "clean": clean_wikitext(raw)}
+        redirect = el.find(NS + "redirect")
+        yield (
+            el.findtext(NS + "title") or "",
+            int(el.findtext(NS + "ns") or 0),
+            redirect.get("title") if redirect is not None else None,
+            int(el.findtext(NS + "id") or 0),
+            el.find(f"{NS}revision/{NS}text"),
+        )
         el.clear()
+
+
+def extract_needles(file_path: str) -> dict[str, dict[str, str]]:
+    pages = {}
+    for title, _ns, redirect, page_id, text_el in iter_pages(file_path):
+        if text_el is not None and redirect is None and _is_needle(page_id, text_el.get("sha1") or ""):
+            raw = page_text(text_el)
+            pages[title] = {"raw": raw, "clean": clean_wikitext(raw)}
     return dict(sorted(pages.items()))
 
 

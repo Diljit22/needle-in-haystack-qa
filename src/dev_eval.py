@@ -39,8 +39,9 @@ def llm_call_stats(log_path: Path, offset: int) -> dict:
     return {
         "llm_calls": len(calls),
         "haystack_calls": sum(c.get("stage") == "haystack" for c in calls),
+        "tool_calls": sum(len(e["tools"]) for e in entries if "tools" in e),
         "llm_errors": sum("error" in e for e in entries),
-        "ungrounded": sum("ungrounded" in e for e in entries),
+        "ungrounded": sum("ungrounded" in e for e in entries) + sum(e.get("grounded") is False and e.get("found") is True for e in entries),
         "prompt_tokens": prompt,
         "cached_share": cached / prompt if prompt else 0.0,
     }
@@ -49,10 +50,13 @@ def llm_call_stats(log_path: Path, offset: int) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", help="override MODEL for this run (sets QA_MODEL before import)")
+    parser.add_argument("--mode", help="agent (tools over the whole dump, default) or needles (planted-article prompt)")
     parser.add_argument("--type", help="only run questions of this type: single, multi, idk, real-page")
     args = parser.parse_args()
     if args.model:
         os.environ["QA_MODEL"] = args.model
+    if args.mode:
+        os.environ["QA_MODE"] = args.mode
 
     import candidate_solution
     import corpus
@@ -101,7 +105,9 @@ def main() -> None:
           f"   fabricated {len(fabricated)}")
     print(f"latency        p50 {percentile(times, 50):.2f}s   p95 {percentile(times, 95):.2f}s   max {max(times):.2f}s"
           f"   wall {summary['execution_time']:.1f}s incl. grading")
-    print(f"llm calls      {stats['llm_calls']} ({stats['haystack_calls']} haystack)   errors {stats['llm_errors']}"
+    n = len(results)
+    print(f"llm calls      {stats['llm_calls']} ({stats['llm_calls'] / n:.1f}/question, {stats['haystack_calls']} haystack)"
+          f"   tool calls {stats['tool_calls']} ({stats['tool_calls'] / n:.1f}/question)   errors {stats['llm_errors']}"
           f"   ungrounded {stats['ungrounded']}   cached tokens {100 * stats['cached_share']:.0f}%")
 
     out = corpus.CACHE_DIR / f"dev_results_{time.strftime('%Y%m%d-%H%M%S')}.json"
