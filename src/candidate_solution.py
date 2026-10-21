@@ -41,6 +41,10 @@ describe, set found=false.
 - Never derive a value by calculation, combination or unit conversion. If the question asks for a \
 quantity (area, depth, budget, ...) that no article states directly, set found=false even when related \
 measurements exist (length and width do not give an area).
+- Do not infer. The fact must be stated about the exact entity and role the question names; a fact \
+about a parent, related or similar entity is not it (an institute's director or founder is not "the \
+head of one of its laboratories" unless an article says so). If answering needs an assumption, set \
+found=false.
 - If the infobox and the article prose disagree, prefer the prose, especially when another article \
 corroborates it.
 - answer: the shortest phrase containing the fact, copied as written in the article. Numbers as digits \
