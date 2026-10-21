@@ -38,6 +38,9 @@ Rules:
 - found=true only if the articles explicitly state the fact asked for. If the fact is missing, the \
 infobox field is blank, it is only implied, or the question is about something the articles do not \
 describe, set found=false.
+- Never derive a value by calculation, combination or unit conversion. If the question asks for a \
+quantity (area, depth, budget, ...) that no article states directly, set found=false even when related \
+measurements exist (length and width do not give an area).
 - If the infobox and the article prose disagree, prefer the prose, especially when another article \
 corroborates it.
 - answer: the shortest phrase containing the fact, copied as written in the article. Numbers as digits \
