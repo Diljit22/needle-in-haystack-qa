@@ -22,7 +22,7 @@ import tools
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-MODEL = os.environ.get("QA_MODEL", "gpt-4.1-mini")
+MODEL = os.environ.get("QA_MODEL", "gpt-4.1")  # dev set: 34/34 vs 33/34 for gpt-4.1-mini at the same p50
 # "agent": the model searches the whole dump with tools (default).
 # "needles": the planted-article shortcut (fingerprinted pages stuffed into one prompt); kept, off.
 MODE = os.environ.get("QA_MODE", "agent")
@@ -47,6 +47,8 @@ the words you are looking for.
 one step.
 4. grep finds an exact string (number, date, phrase) in all articles; citations says how many articles link to a title.
 5. Stop as soon as an article states the fact. Do not keep searching for confirmation.
+6. Before answering, re-read the question: the quote must be about the exact entity it asks for. For "the X \
+that was influenced by Y", the fact comes from X's article, not Y's; if you have not read X yet, read it first.
 
 Rules:
 - found=true only if an article explicitly states the fact asked for. No article, a fact that is only implied, or a \
