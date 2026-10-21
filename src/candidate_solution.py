@@ -23,7 +23,7 @@ MODEL = os.environ.get("QA_MODEL", "gpt-4.1-mini")
 TEMPERATURE = 0
 TIMEOUT = 30
 MAX_RETRIES = 2
-MAX_TOKENS = 800
+MAX_TOKENS = 500
 IDK = "I don't know"
 
 SYSTEM_RULES = """You answer questions using ONLY the articles below. They are the sole ground truth: \
@@ -57,24 +57,31 @@ Never copy whole sections.
 ARTICLES:
 """
 
-RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "qa_answer",
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "evidence": {"type": "string"},
-                "sources": {"type": "array", "items": {"type": "string"}},
-                "found": {"type": "boolean"},
-                "answer": {"type": "string"},
+def _response_format(with_evidence: bool) -> dict:
+    fields = {
+        "sources": {"type": "array", "items": {"type": "string"}},
+        "found": {"type": "boolean"},
+        "answer": {"type": "string"},
+    }
+    if with_evidence:
+        fields = {"evidence": {"type": "string"}, **fields}
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "qa_answer",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": fields,
+                "required": list(fields),
+                "additionalProperties": False,
             },
-            "required": ["evidence", "sources", "found", "answer"],
-            "additionalProperties": False,
         },
-    },
-}
+    }
+
+
+RESPONSE_FORMAT = _response_format(with_evidence=True)
+RESPONSE_FORMAT_NO_EVIDENCE = _response_format(with_evidence=False)
 
 _client = OpenAI(timeout=TIMEOUT, max_retries=MAX_RETRIES)
 _log = logging.getLogger("qa")
@@ -87,25 +94,34 @@ if not _log.handlers:
     _log.propagate = False
 
 
-def ask(question: str, file_path: str) -> dict:
-    """One LLM call over all planted articles; returns the parsed JSON plus usage stats."""
-    start = time.time()
-    response = _client.chat.completions.create(
+def _complete(messages: list[dict], response_format: dict):
+    return _client.chat.completions.create(
         model=MODEL,
         temperature=TEMPERATURE,
         max_tokens=MAX_TOKENS,
-        response_format=RESPONSE_FORMAT,
-        messages=[
-            {"role": "system", "content": SYSTEM_RULES + corpus.build_context(file_path)},
-            {"role": "user", "content": question},
-        ],
+        response_format=response_format,
+        messages=messages,
     )
-    choice = response.choices[0]
-    if choice.finish_reason != "stop":
-        # Truncated or filtered output is not valid JSON; name the cause instead of a JSONDecodeError.
-        raise ValueError(f"finish_reason={choice.finish_reason}")
-    result = json.loads(choice.message.content)
+
+
+def ask(question: str, file_path: str) -> dict:
+    """One LLM call over all planted articles; returns the parsed JSON plus usage stats."""
+    start = time.time()
+    messages = [
+        {"role": "system", "content": SYSTEM_RULES + corpus.build_context(file_path)},
+        {"role": "user", "content": question},
+    ]
+    response = _complete(messages, RESPONSE_FORMAT)
+    retried = response.choices[0].finish_reason != "stop"
+    if retried:
+        # Rare: the model loops while quoting evidence and runs past MAX_TOKENS, leaving invalid JSON.
+        # Without the free-text field the output is a few dozen tokens and cannot loop the same way.
+        response = _complete(messages, RESPONSE_FORMAT_NO_EVIDENCE)
+        if response.choices[0].finish_reason != "stop":
+            raise ValueError(f"finish_reason={response.choices[0].finish_reason}")
+    result = {"evidence": "", **json.loads(response.choices[0].message.content)}
     usage = response.usage
+    result["retried"] = retried
     result["latency"] = round(time.time() - start, 2)
     result["prompt_tokens"] = usage.prompt_tokens
     result["cached_tokens"] = usage.prompt_tokens_details.cached_tokens if usage.prompt_tokens_details else 0
