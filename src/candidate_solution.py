@@ -23,7 +23,7 @@ MODEL = os.environ.get("QA_MODEL", "gpt-4.1-mini")
 TEMPERATURE = 0
 TIMEOUT = 30
 MAX_RETRIES = 2
-MAX_TOKENS = 400
+MAX_TOKENS = 800
 IDK = "I don't know"
 
 SYSTEM_RULES = """You answer questions using ONLY the articles below. They are the sole ground truth: \
@@ -45,7 +45,8 @@ measurements exist (length and width do not give an area).
 corroborates it.
 - answer: the shortest phrase containing the fact, copied as written in the article. Numbers as digits \
 without hedge words ("fewer than 3,000 individuals" -> "3000"). No explanation.
-- evidence: the exact sentence(s) quoted from the articles that state each fact used.
+- evidence: one short quote (a single sentence or infobox line) per fact used, at most three quotes. \
+Never copy whole sections.
 - sources: titles of the articles used.
 
 ARTICLES:
@@ -94,7 +95,11 @@ def ask(question: str, file_path: str) -> dict:
             {"role": "user", "content": question},
         ],
     )
-    result = json.loads(response.choices[0].message.content)
+    choice = response.choices[0]
+    if choice.finish_reason != "stop":
+        # Truncated or filtered output is not valid JSON; name the cause instead of a JSONDecodeError.
+        raise ValueError(f"finish_reason={choice.finish_reason}")
+    result = json.loads(choice.message.content)
     usage = response.usage
     result["latency"] = round(time.time() - start, 2)
     result["prompt_tokens"] = usage.prompt_tokens
