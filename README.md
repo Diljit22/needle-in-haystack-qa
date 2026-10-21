@@ -90,3 +90,28 @@ cd src && python candidate_solution.py
 ```
 
 When you are done, an interviewer will run the full evaluation against a separate encrypted question set.
+
+## How to run (candidate notes)
+
+Everything runs inside the repo venv (there is no `python` outside it on this machine):
+
+```bash
+cd /Users/dilj/needle-in-haystack-practical-main && source .venv/bin/activate && cd src
+python decrypt_and_evaluate.py          # full graded evaluation (asks for the password)
+python candidate_solution.py            # the two inline examples through the same grader
+python candidate_solution.py "In what year was Abraham Lincoln born?"   # one question, full trace
+python dev_eval.py [--model gpt-4.1-mini] [--mode needles]              # 34-question dev set + report
+pytest ../tests -q                      # offline tests
+```
+
+Design (default `QA_MODE=agent`): the model answers through tools over the whole dump: `search` (hybrid: SQLite
+FTS5/BM25 + literal grep, rank fusion), `read` (one article by title, redirects followed, long pages cut to the
+lead plus passages around the focus words), `grep` (exact string, counts per article) and `citations` (how many
+articles link to a title). A function-calling loop (first tool call forced, at most 6 rounds) ends in a
+strict-JSON answer that is accepted only if its numbers and words occur in the text the tools returned; otherwise
+"I don't know". Model `gpt-4.1` (`QA_MODEL` swaps it). `QA_MODE=needles` keeps the earlier single-prompt shortcut
+over the fingerprinted planted pages; it is off by default.
+
+First run on a machine without `cache/`: the FTS5 index over all 20,398 pages is built once (~25 s, 843 MB,
+`cache/index_*.sqlite`). It is on disk here, so the first question is warm. Every LLM call is logged to
+`cache/qa.log`.
