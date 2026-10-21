@@ -81,12 +81,14 @@ def load_needles(file_path: str) -> dict[str, dict[str, str]]:
     with _lock:
         if not _pages:
             cache = _cache_path(file_path)
-            if cache.exists():
+            try:
                 _pages.update(json.loads(cache.read_text()))
-            else:
+            except (OSError, ValueError):  # missing or corrupt cache: rebuild it
                 _pages.update(extract_needles(file_path))
                 CACHE_DIR.mkdir(exist_ok=True)
-                cache.write_text(json.dumps(_pages))
+                tmp = cache.with_suffix(".tmp")
+                tmp.write_text(json.dumps(_pages))
+                tmp.replace(cache)
     return _pages
 
 

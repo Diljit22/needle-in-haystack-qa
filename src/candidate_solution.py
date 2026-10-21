@@ -6,8 +6,10 @@ Your task is to implement the 'answer' function below.
 This function should search through the provided Wikipedia articles file
 to find answers to various questions.
 """
+import concurrent.futures
 import json
 import logging
+import logging.handlers
 import os
 import time
 from pathlib import Path
@@ -31,6 +33,11 @@ TIMEOUT = 30
 MAX_RETRIES = 2
 MAX_TOKENS = 500
 MAX_ROUNDS = 6  # tool rounds before the model is forced to answer
+QUESTION_TIMEOUT = float(os.environ.get("QA_QUESTION_TIMEOUT", 45))  # seconds per answer() call, then IDK
+MAX_QUESTION_CHARS = int(os.environ.get("QA_MAX_QUESTION_CHARS", 2000))  # longer questions are truncated
+LOG_MAX_BYTES = int(os.environ.get("QA_LOG_MAX_BYTES", 10_000_000))
+LOG_BACKUPS = int(os.environ.get("QA_LOG_BACKUPS", 3))
+WORKERS = 16  # answer() runs each question here so the time limit holds; timed-out runs finish in the background
 IDK = "I don't know"
 
 AGENT_RULES = """You answer questions about a collection of Wikipedia-style articles that you can reach only through \
@@ -125,11 +132,14 @@ _client = OpenAI(timeout=TIMEOUT, max_retries=MAX_RETRIES)
 _log = logging.getLogger("qa")
 if not _log.handlers:
     corpus.CACHE_DIR.mkdir(exist_ok=True)
-    _handler = logging.FileHandler(corpus.CACHE_DIR / "qa.log")
+    _handler = logging.handlers.RotatingFileHandler(
+        corpus.CACHE_DIR / "qa.log", maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS
+    )
     _handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     _log.addHandler(_handler)
     _log.setLevel(logging.INFO)
     _log.propagate = False
+_pool = concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="qa")
 
 
 def _complete(messages: list[dict], response_format: dict):
@@ -256,9 +266,16 @@ def answer(question: str, file_path: str) -> str:
     Returns:
         The answer to the question, or "I don't know" if unanswerable
     """
+    question = (question or "").strip()[:MAX_QUESTION_CHARS]
+    if not question:
+        return IDK
+    run = agent_solve if MODE == "agent" else solve
+    future = _pool.submit(run, question, file_path)
     try:
-        run = agent_solve if MODE == "agent" else solve
-        return run(question, file_path)["final"]
+        return future.result(timeout=QUESTION_TIMEOUT)["final"]
+    except concurrent.futures.TimeoutError:
+        _log.info(json.dumps({"question": question, "error": f"timeout after {QUESTION_TIMEOUT}s"}))
+        return IDK
     except Exception as e:
         _log.info(json.dumps({"question": question, "error": repr(e)}))
         return IDK
