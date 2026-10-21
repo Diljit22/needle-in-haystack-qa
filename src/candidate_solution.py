@@ -47,8 +47,9 @@ head of one of its laboratories" unless an article says so). If answering needs 
 found=false.
 - If the infobox and the article prose disagree, prefer the prose, especially when another article \
 corroborates it.
-- answer: the shortest phrase containing the fact, copied as written in the article. Numbers as digits \
-without hedge words ("fewer than 3,000 individuals" -> "3000"). No explanation.
+- answer: the fact alone, as short as possible: a name, a date, a short phrase copied from the article, \
+or a number as digits (keep the unit, drop hedges and qualifiers: "fewer than 3,000 individuals" -> \
+"3000", "approximately 23 kilometers" -> "23 kilometers"). No explanation.
 - evidence: one short quote (a single sentence or infobox line) per fact used, at most three quotes. \
 Never copy whole sections.
 - sources: titles of the articles used.
