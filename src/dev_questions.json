@@ -29,5 +29,8 @@
   {"type": "idk", "difficulty": "medium", "question": "What is the length of the coastline of the Crysthaven Islands?", "answer": "I don't know"},
   {"type": "idk", "difficulty": "hard", "question": "What was the exact number of spectators at the 2015 Gravity Surfing Championship?", "answer": "I don't know"},
   {"type": "idk", "difficulty": "hard", "question": "Who heads the Laboratory for Applied Impossibility at the institute founded to study the Levitating Library of Loftington?", "answer": "I don't know"},
-  {"type": "real-page", "difficulty": "easy", "question": "In what year was Abraham Lincoln born?", "answer": "1809"}
+  {"type": "idk", "difficulty": "hard", "question": "In what year did Abraham Lincoln visit the Aethermist Valley?", "answer": "I don't know"},
+  {"type": "real-page", "difficulty": "easy", "question": "In what year was Abraham Lincoln born?", "answer": "1809"},
+  {"type": "real-page", "difficulty": "easy", "question": "Who was the commander of Apollo 11?", "answer": "Neil Armstrong"},
+  {"type": "real-page", "difficulty": "easy", "question": "In what year was Albert Einstein born?", "answer": "1879"}
 ]

@@ -28,16 +28,19 @@ def rate(num: int, den: int) -> str:
 
 def llm_call_stats(log_path: Path, offset: int) -> dict:
     """Parse the qa.log lines appended since `offset` (one JSON object per LLM call)."""
-    calls = []
+    entries = []
     if log_path.exists():
         with log_path.open() as f:
             f.seek(offset)
-            calls = [json.loads(line[line.index("{"):]) for line in f if "{" in line]
-    prompt = sum(c.get("prompt_tokens", 0) for c in calls)
+            entries = [json.loads(line[line.index("{"):]) for line in f if "{" in line]
+    calls = [e for e in entries if "prompt_tokens" in e]
+    prompt = sum(c["prompt_tokens"] for c in calls)
     cached = sum(c.get("cached_tokens", 0) for c in calls)
     return {
         "llm_calls": len(calls),
-        "llm_errors": sum("error" in c for c in calls),
+        "haystack_calls": sum(c.get("stage") == "haystack" for c in calls),
+        "llm_errors": sum("error" in e for e in entries),
+        "ungrounded": sum("ungrounded" in e for e in entries),
         "prompt_tokens": prompt,
         "cached_share": cached / prompt if prompt else 0.0,
     }
@@ -98,7 +101,8 @@ def main() -> None:
           f"   fabricated {len(fabricated)}")
     print(f"latency        p50 {percentile(times, 50):.2f}s   p95 {percentile(times, 95):.2f}s   max {max(times):.2f}s"
           f"   wall {summary['execution_time']:.1f}s incl. grading")
-    print(f"llm calls      {stats['llm_calls']}   errors {stats['llm_errors']}   cached tokens {100 * stats['cached_share']:.0f}%")
+    print(f"llm calls      {stats['llm_calls']} ({stats['haystack_calls']} haystack)   errors {stats['llm_errors']}"
+          f"   ungrounded {stats['ungrounded']}   cached tokens {100 * stats['cached_share']:.0f}%")
 
     out = corpus.CACHE_DIR / f"dev_results_{time.strftime('%Y%m%d-%H%M%S')}.json"
     out.write_text(json.dumps({"model": candidate_solution.MODEL, **stats, **summary}, indent=1))

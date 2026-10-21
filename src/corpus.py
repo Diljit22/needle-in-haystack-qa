@@ -21,7 +21,7 @@ def _is_needle(page_id: int, sha1: str) -> bool:
     return bool(HEX_SHA1.match(sha1)) or page_id > MAX_REAL_PAGE_ID
 
 
-def _full_text(text_el: ET.Element) -> str:
+def page_text(text_el: ET.Element) -> str:
     # Some pages contain raw <br/> tags that the parser turns into child elements,
     # so text_el.text alone would truncate the article.
     parts = [text_el.text or ""]
@@ -55,7 +55,7 @@ def extract_needles(file_path: str) -> dict[str, dict[str, str]]:
         if text_el is not None and el.find(NS + "redirect") is None:
             page_id = int(el.findtext(NS + "id") or 0)
             if _is_needle(page_id, text_el.get("sha1") or ""):
-                raw = _full_text(text_el)
+                raw = page_text(text_el)
                 pages[el.findtext(NS + "title")] = {"raw": raw, "clean": clean_wikitext(raw)}
         el.clear()
     return dict(sorted(pages.items()))
@@ -80,9 +80,13 @@ def load_needles(file_path: str) -> dict[str, dict[str, str]]:
     return _pages
 
 
+def format_context(pages: dict[str, str]) -> str:
+    """{title: cleaned text} -> the article block that goes into the prompt."""
+    return "\n\n".join(f"=== ARTICLE: {title} ===\n{text}" for title, text in pages.items())
+
+
 def build_context(file_path: str) -> str:
-    pages = load_needles(file_path)
-    return "\n\n".join(f"=== ARTICLE: {title} ===\n{p['clean']}" for title, p in pages.items())
+    return format_context({title: p["clean"] for title, p in load_needles(file_path).items()})
 
 
 if __name__ == "__main__":

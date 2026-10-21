@@ -16,6 +16,8 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 import corpus
+import grounding
+import haystack
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -27,7 +29,7 @@ MAX_TOKENS = 500
 IDK = "I don't know"
 
 SYSTEM_RULES = """You answer questions using ONLY the articles below. They are the sole ground truth: \
-they describe fictional subjects and may contradict real-world knowledge. Never use outside knowledge, \
+they may describe fictional subjects and contradict real-world knowledge. Never use outside knowledge, \
 never "correct" the articles, and never refuse because a subject is fictional or described as \
 "imaginary", "alleged" or "fabricated" - those facts still count.
 
@@ -104,11 +106,11 @@ def _complete(messages: list[dict], response_format: dict):
     )
 
 
-def ask(question: str, file_path: str) -> dict:
-    """One LLM call over all planted articles; returns the parsed JSON plus usage stats."""
+def _ask(question: str, context: str, stage: str) -> dict:
+    """One structured-output call over the given articles; returns the parsed JSON plus usage stats."""
     start = time.time()
     messages = [
-        {"role": "system", "content": SYSTEM_RULES + corpus.build_context(file_path)},
+        {"role": "system", "content": SYSTEM_RULES + context},
         {"role": "user", "content": question},
     ]
     response = _complete(messages, RESPONSE_FORMAT)
@@ -125,8 +127,33 @@ def ask(question: str, file_path: str) -> dict:
     result["latency"] = round(time.time() - start, 2)
     result["prompt_tokens"] = usage.prompt_tokens
     result["cached_tokens"] = usage.prompt_tokens_details.cached_tokens if usage.prompt_tokens_details else 0
-    _log.info(json.dumps({"model": MODEL, "question": question, **result}))
+    _log.info(json.dumps({"model": MODEL, "stage": stage, "question": question, **result}))
     return result
+
+
+def ask(question: str, file_path: str) -> dict:
+    """Stage 1: one call over all 28 planted articles."""
+    return _ask(question, corpus.build_context(file_path), stage="needles")
+
+
+def solve(question: str, file_path: str) -> dict:
+    """Planted articles first. If nothing is found and the question names something no planted article
+    mentions, search the full dump and ask once more over the matching pages. Then check the citation."""
+    needles = corpus.load_needles(file_path)
+    pages = {title: page["clean"] for title, page in needles.items()}
+    result = ask(question, file_path)
+    route = "needles"
+    if not result["found"] and haystack.needs_search(question, needles):
+        route = "haystack"
+        found = haystack.search(file_path, question)
+        if found:
+            pages = found
+            result = _ask(question, corpus.format_context(found), stage="haystack")
+    final = result["answer"].strip() if result["found"] else ""
+    grounded = bool(final) and grounding.is_grounded(final, result["sources"], pages)
+    if final and not grounded:
+        _log.info(json.dumps({"question": question, "ungrounded": final, "sources": result["sources"]}))
+    return {**result, "route": route, "grounded": grounded, "final": final if grounded else IDK}
 
 
 def answer(question: str, file_path: str) -> str:
@@ -141,13 +168,10 @@ def answer(question: str, file_path: str) -> str:
         The answer to the question, or "I don't know" if unanswerable
     """
     try:
-        result = ask(question, file_path)
+        return solve(question, file_path)["final"]
     except Exception as e:
         _log.info(json.dumps({"question": question, "error": repr(e)}))
         return IDK
-    if not result["found"] or not result["answer"].strip():
-        return IDK
-    return result["answer"].strip()
 
 
 # Example questions to help you develop and test your solution.
@@ -186,8 +210,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     if len(sys.argv) > 1:
-        print(json.dumps(ask(sys.argv[1], data_file), indent=2))
-        print("answer():", answer(sys.argv[1], data_file))
+        print(json.dumps(solve(sys.argv[1], data_file), indent=2))
         sys.exit(0)
 
     evaluator = Evaluator(EXAMPLES, verbose=True)
