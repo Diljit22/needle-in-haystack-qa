@@ -1,3 +1,4 @@
 cryptography==46.0.6
 openai==2.30.0
 python-dotenv==1.2.2
+pytest==9.1.1

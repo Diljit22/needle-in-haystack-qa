@@ -314,7 +314,7 @@ if __name__ == "__main__":
 
     if not os.path.exists(data_file):
         print(f"Error: Wikipedia XML file not found at {data_file}")
-        print("Run `python setup.py` from the candidate/ directory first.")
+        print("Place the dump at data/enwiki/enwiki-1gb.xml, then run `python setup.py` from the repo root.")
         sys.exit(1)
 
     if len(sys.argv) > 1:

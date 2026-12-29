@@ -1,117 +1,110 @@
-# Practical Interview
+# Needle-in-a-haystack Wikipedia QA
 
-## Overview
+Answer questions over a ~1 GB MediaWiki XML dump. `answer(question, file_path)` returns the fact as a short string, or `"I don't know"` when the dump does not state it.
 
-Implement `answer()` so it can answer questions from a large XML file of fictional Wikipedia-style articles. Return `"I don't know"` when the information is not available.
+The dump is mostly real Wikipedia, with a smaller set of fictional articles mixed in. Questions can be single-hop, multi-hop across linked articles, or unanswerable (blank fields, missing pages, facts that are only implied). Articles are ground truth even when they contradict the real world.
 
-You are given:
+## Results
 
-1. A large XML file (`data/enwiki/enwiki-1gb.xml`) of fictional articles
-2. A template (`src/candidate_solution.py`) with an `answer()` function and two inline example questions for local testing
+Held-out graded set, 130 questions, default agent mode, `gpt-4.1`:
+
+| | |
+|---|---|
+| Accuracy | **123 / 130 (94.6%)** |
+| Easy / medium / hard | 74/79 · 17/17 · 32/34 |
+| Per-question latency | p50 **2.78s** · p95 **5.54s** · max 7.63s |
+| Wall time | 113.5s for 130 questions (parallel) |
+| Exceptions | 0 |
+
+A 34-question development set, written while building the system, scored 34/34. That number is optimistic: the same session wrote the questions and the prompt rules. The graded set above is the one that matters.
+
+## Approach
+
+The model never sees the raw 1 GB file. It searches a local index, reads the articles it needs, and may answer only from text those tools returned.
+
+```
+question
+   │
+   ▼
+function-calling loop  (gpt-4.1, at most 6 tool rounds)
+   │  search  hybrid: SQLite FTS5/BM25 + literal mmap grep, reciprocal-rank fusion
+   │  read    one article by title; redirects followed; long pages cut to lead + focus windows
+   │  grep    exact string, hit counts per article
+   │  citations  inbound [[wiki links]]
+   ▼
+strict JSON  {evidence, sources, found, answer}
+   │
+   ▼
+grounding check  numbers and content words must occur in the retrieved text
+   │
+   ▼
+fact  or  "I don't know"
+```
+
+Round 0 forces a tool call, because the model knows nothing until it searches. The last round forces an answer. If JSON parsing fails, the call times out, the citation check fails, or `found` is false, `answer()` returns `"I don't know"` and never raises. The evaluator calls `answer()` from several threads at once; the index is opened read-only per call, and the corpus/index build sits behind a lock.
+
+`QA_MODE=needles` keeps an earlier path: one structured-output call over a cached subset of articles, with a full-dump mmap fallback when the question names something that subset does not mention. The default is the tool loop over the whole dump.
+
+Design choices that mattered:
+
+- **Retrieval over stuffing.** The dump does not fit in a prompt. FTS5 gives ranked recall; literal grep catches names BM25 can miss. Reciprocal-rank fusion merges the two lists.
+- **Tools over a single hop.** Multi-hop questions need the model to follow a chain (`event → place → species → population`) and re-read the article the question is actually about.
+- **Refuse in code, not only in the prompt.** Blank infobox fields, derived quantities (`length × width` is not an area), and answers whose words never appeared in retrieved text all become `"I don't know"`.
+- **Stdlib where it is enough.** `xml.etree` streaming, `mmap`, `sqlite3` FTS5, `threading`. No extra search stack.
+
+## Layout
+
+```
+src/candidate_solution.py   answer() entry point, agent loop, config
+src/index.py                FTS5 build / BM25 search / title lookup
+src/tools.py                search, read, grep, citations
+src/corpus.py               XML streaming, wikitext cleaning, cache
+src/haystack.py             mmap grep, excerpting (needles-mode fallback)
+src/grounding.py            citation check
+src/dev_eval.py             development-set report
+src/evaluator.py            LLM grader used by the local eval scripts
+tests/                      offline tests (mini dump + unit checks)
+```
 
 ## Setup
 
-### Prerequisites
-
-- Python 3.10 or higher
-- pip
-- An OpenAI API key (required to run the evaluator)
-
-### Installation
-
-Run these from the `candidate/` directory.
-
-1. Install dependencies:
+Python 3.10+. An OpenAI API key is required to answer questions and to run the grader.
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-```
 
-2. Download the Wikipedia data file:
+cp .env.example src/.env
+# put your key in src/.env  — never commit this file
 
-```bash
+mkdir -p data/enwiki
+# copy the MediaWiki XML to data/enwiki/enwiki-1gb.xml
 python setup.py
 ```
 
-This downloads and extracts the ~1GB XML file into `data/enwiki/`.
+The first question builds a SQLite FTS5 index under `cache/` (on the original dump: ~25 s, ~840 MB). Later runs reuse it. Index files are keyed by dump size and mtime.
 
-3. Set your OpenAI API key:
-```bash
-export OPENAI_API_KEY="REDACTED_OPENAI_KEY"
-```
-Or create a `.env` file in the `src/` directory:
-```
-OPENAI_API_KEY="REDACTED_OPENAI_KEY"
-```
-
-### Check setup
+## Run
 
 ```bash
-cd src && python -c "import evaluator, crypto_utils; print('Setup OK')"
+source .venv/bin/activate
+pytest tests -q
+
+cd src
+python candidate_solution.py
+python candidate_solution.py "What do the Norathi people call the Aethermist Valley?"
+python index.py "Aethermist Valley"
+python dev_eval.py
+python dev_eval.py --model gpt-4.1-mini --mode needles
 ```
 
-If you see import errors, confirm dependencies are installed and the API key is set.
+`python candidate_solution.py` grades the two inline examples. Passing a question prints the full trace: tools called, rounds, grounding, latency.
 
-## Project structure
+Environment overrides: `QA_MODEL` (default `gpt-4.1`), `QA_MODE` (`agent` or `needles`), `QA_QUESTION_TIMEOUT` (default 45s).
 
-```
-candidate/
-├── data/
-│   ├── enwiki/
-│   │   └── enwiki-1gb.xml       # Fictional Wikipedia articles (downloaded by setup)
-│   └── encrypted_qa.json        # Encrypted evaluation set (interviewer use)
-├── src/
-│   ├── candidate_solution.py    # Implement `answer()` here (includes 2 example questions)
-│   ├── evaluator.py             # Local evaluation helper
-│   ├── crypto_utils.py
-│   └── decrypt_and_evaluate.py  # Full evaluation (interviewer use)
-├── setup.py
-├── requirements.txt
-└── README.md
-```
+## Notes
 
-## Your task
-
-Implement `answer()` in `src/candidate_solution.py`:
-
-```python
-def answer(question: str, file_path: str) -> str:
-    """
-    Answer questions based on information in the Wikipedia articles file.
-
-    Returns the answer as a string, or "I don't know" if unanswerable.
-    """
-```
-
-Two example questions are inlined in that file as `EXAMPLES` so you can test locally. They are illustrative only and do not appear in the graded set.
-
-```bash
-cd src && python candidate_solution.py
-```
-
-When you are done, an interviewer will run the full evaluation against a separate encrypted question set.
-
-## How to run (candidate notes)
-
-Everything runs inside the repo venv (there is no `python` outside it on this machine):
-
-```bash
-cd /Users/dilj/needle-in-haystack-practical-main && source .venv/bin/activate && cd src
-python decrypt_and_evaluate.py          # full graded evaluation (asks for the password)
-python candidate_solution.py            # the two inline examples through the same grader
-python candidate_solution.py "In what year was Abraham Lincoln born?"   # one question, full trace
-python dev_eval.py [--model gpt-4.1-mini] [--mode needles]              # 34-question dev set + report
-pytest ../tests -q                      # offline tests
-```
-
-Design (default `QA_MODE=agent`): the model answers through tools over the whole dump: `search` (hybrid: SQLite
-FTS5/BM25 + literal grep, rank fusion), `read` (one article by title, redirects followed, long pages cut to the
-lead plus passages around the focus words), `grep` (exact string, counts per article) and `citations` (how many
-articles link to a title). A function-calling loop (first tool call forced, at most 6 rounds) ends in a
-strict-JSON answer that is accepted only if its numbers and words occur in the text the tools returned; otherwise
-"I don't know". Model `gpt-4.1` (`QA_MODEL` swaps it). `QA_MODE=needles` keeps the earlier single-prompt shortcut
-over the fingerprinted planted pages; it is off by default.
-
-First run on a machine without `cache/`: the FTS5 index over all 20,398 pages is built once (~25 s, 843 MB,
-`cache/index_*.sqlite`). It is on disk here, so the first question is warm. Every LLM call is logged to
-`cache/qa.log`.
+- Config lives as module constants in `src/candidate_solution.py`: model, temperature 0, timeouts, token limits.
+- Every LLM call is appended to `cache/qa.log`.
+- `answer()` caps question length, enforces a per-question timeout, and maps any error to `"I don't know"`.

@@ -1,5 +1,6 @@
-# Environment variables
+# Secrets
 .env
+**/.env
 
 # Python
 __pycache__/
@@ -11,14 +12,21 @@ env/
 venv/
 .venv/
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
 *.swp
 *.swo
 .DS_Store
 
-# Data and caches
+# Data, caches, local eval dumps
 data/enwiki/
+data/encrypted_qa.json
 cache/
 evaluation_results_*.json
+
+# Local interview leftovers
+AGENTS.md
+NOTES.md
+*.zip
+SinghDiljitElise/

@@ -1,12 +1,15 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import haystack  # noqa: E402
 
 DATA_FILE = str(ROOT / "data" / "enwiki" / "enwiki-1gb.xml")
+needs_dump = pytest.mark.skipif(not Path(DATA_FILE).exists(), reason="enwiki dump not present")
 
 
 def test_search_terms_capitalised_phrases_and_connectors():
@@ -36,6 +39,7 @@ def test_excerpt_keeps_lead_and_windows_within_limit():
     assert out.startswith("lead ") and "target fact" in out and len(out) <= 3000 + len("\n[...]\n")
 
 
+@needs_dump
 def test_search_finds_real_page_by_title_and_nothing_for_unknown_names():
     pages = haystack.search(DATA_FILE, "In what year was Abraham Lincoln born?")
     assert "Abraham Lincoln" in pages and "1809" in pages["Abraham Lincoln"]

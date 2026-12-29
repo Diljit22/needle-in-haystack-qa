@@ -1,61 +1,28 @@
 #!/usr/bin/env python3
-import os
+"""Check that the Wikipedia XML dump is in place. The dump is not stored in git."""
 import sys
-import urllib.request
-import zipfile
 from pathlib import Path
 
-DATA_DOWNLOAD_URL = "REDACTED_DATA_URL"
-DATA_DIR = "data"
-ZIP_FILENAME = "enwiki-1gb.zip"
-XML_FILENAME = "enwiki-1gb.xml"
+XML_PATH = Path("data") / "enwiki" / "enwiki-1gb.xml"
 
-def download_and_extract_data():
-    if not os.path.exists("src") or not os.path.exists("data"):
-        print("ERROR: Please run this script from the candidate/ directory")
-        print("Expected structure: candidate/src/ and candidate/data/ should exist")
+
+def main() -> None:
+    if not Path("src").is_dir() or not Path("data").is_dir():
+        print("ERROR: run this script from the repository root")
+        print("Expected: src/ and data/")
         sys.exit(1)
-    
-    data_path = Path(DATA_DIR)
-    zip_path = data_path / ZIP_FILENAME
-    xml_path = data_path / XML_FILENAME
-    
-    if xml_path.exists():
-        print(f"✓ {XML_FILENAME} already exists in {DATA_DIR}/")
+
+    if XML_PATH.exists():
+        size_mb = XML_PATH.stat().st_size / (1024 * 1024)
+        print(f"Found {XML_PATH} ({size_mb:.0f} MB)")
         return
-    
-    print("Downloading Wikipedia data file...")
-    print("This may take a few minutes as the file is large...")
-    
-    try:
-        def show_progress(block_num, block_size, total_size):
-            downloaded = block_num * block_size
-            if total_size > 0:
-                percent = min(100, (downloaded * 100) // total_size)
-                print(f"\rDownloading: {percent}% ({downloaded // (1024*1024)}MB / {total_size // (1024*1024)}MB)", end="", flush=True)
-        
-        urllib.request.urlretrieve(DATA_DOWNLOAD_URL, zip_path, reporthook=show_progress)
-        print("\n✓ Download completed!")
-        
-        print("Extracting ZIP file...")
-        with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-            zip_ref.extractall(data_path)
-        
-        print(f"✓ Extracted to {DATA_DIR}/")
-        
-        zip_path.unlink()
-        print("✓ Cleaned up ZIP file")
 
-    except Exception as e:
-        print(f"\nERROR downloading or extracting data: {e}")
-        if zip_path.exists():
-            zip_path.unlink()
-        sys.exit(1)
+    XML_PATH.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Missing {XML_PATH}")
+    print("Place a MediaWiki export XML at that path, then re-run this script.")
+    print("The file is large (~1 GB) and is git-ignored.")
+    sys.exit(1)
+
 
 if __name__ == "__main__":
-    print("=== Wikipedia Data Setup ===")
-    download_and_extract_data()
-    print("\n🎉 Setup complete! You can now run your solution.")
-    print("\nNext steps:")
-    print("1. Implement your solution in src/candidate_solution.py")
-    print("2. Test with: cd src && python candidate_solution.py")
+    main()

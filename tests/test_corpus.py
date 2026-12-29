@@ -1,14 +1,18 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import corpus  # noqa: E402
 
 DATA_FILE = str(ROOT / "data" / "enwiki" / "enwiki-1gb.xml")
+needs_dump = pytest.mark.skipif(not Path(DATA_FILE).exists(), reason="enwiki dump not present")
 
 
+@needs_dump
 def test_needles_extracted_in_full_and_cleaned():
     pages = corpus.load_needles(DATA_FILE)
     assert len(pages) == 28
