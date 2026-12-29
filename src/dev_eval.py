@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Dev eval: run the interviewer's grader over dev_questions.json and report answerable accuracy,
-wrong answers vs wrong refusals, fabrication on unanswerable questions, latency and prompt-cache hits."""
+"""Dev eval: grade dev_questions.json and report answerable accuracy, wrong answers vs wrong refusals,
+fabrication on unanswerable questions, latency and prompt-cache hits."""
 import argparse
 import json
 import os

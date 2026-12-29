@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""
-Practical Interview - Candidate Solution Template
-
-Your task is to implement the 'answer' function below.
-This function should search through the provided Wikipedia articles file
-to find answers to various questions.
-"""
+"""Answer questions over a Wikipedia XML dump. Entry point: answer(question, file_path)."""
 import concurrent.futures
 import json
 import logging
@@ -282,9 +276,7 @@ def answer(question: str, file_path: str) -> str:
         return IDK
 
 
-# Example questions to help you develop and test your solution.
-# The graded evaluation uses a separate encrypted set of questions -- these
-# two examples are illustrative only and will NOT appear in that set.
+# Two local smoke-test questions. The 130-question graded set is not in this repo.
 EXAMPLES = [
     {
         "question": "What do the Norathi people call the Aethermist Valley?",

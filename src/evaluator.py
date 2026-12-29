@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""LLM grader for local runs: compare answer() output to an expected fact, or require a refusal."""
 import json
 import os
 import time

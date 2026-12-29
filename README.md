@@ -62,6 +62,7 @@ src/corpus.py               XML streaming, wikitext cleaning, cache
 src/haystack.py             mmap grep, excerpting (needles-mode fallback)
 src/grounding.py            citation check
 src/dev_eval.py             development-set report
+src/dev_questions.json      34-question development set
 src/evaluator.py            LLM grader used by the local eval scripts
 tests/                      offline tests (mini dump + unit checks)
 ```
@@ -82,6 +83,8 @@ mkdir -p data/enwiki
 # copy the MediaWiki XML to data/enwiki/enwiki-1gb.xml
 python setup.py
 ```
+
+The XML dump is not in this repository. Offline tests still run without it; two tests skip until the file is present.
 
 The first question builds a SQLite FTS5 index under `cache/` (on the original dump: ~25 s, ~840 MB). Later runs reuse it. Index files are keyed by dump size and mtime.
 
